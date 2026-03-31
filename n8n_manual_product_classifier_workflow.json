@@ -1,0 +1,235 @@
+{
+  "name": "Manual Product Classifier + Lookup (JP)",
+  "active": false,
+  "settings": {},
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "2",
+      "name": "Set Test Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "string": [
+            {
+              "name": "model",
+              "value": "WTC7101W"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3",
+      "name": "Hard Rule Classify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const model=(($json.model??'')+'').trim();let guessed_list=null;let maker=null;let confidence=0.25;let hard=false;if(/^VVF/i.test(model)){guessed_list='電材';confidence=0.95;hard=true;}else if(/杉KD|SPF|2x\\d/i.test(model)){guessed_list='木材';maker='木・ベニア・PB';confidence=0.95;hard=true;}else if(/^BVK|感知|火災/i.test(model)){guessed_list='防災器具';confidence=0.95;hard=true;}else if(/^WTC|^WTF|^WN|^FY|^LGB/i.test(model)){guessed_list='電気器具';confidence=0.95;hard=true;}return [{json:{model,guessed_list,maker,product_name:null,cheapest_price:null,confidence,hard_rule_matched:hard,needs_lookup:!hard,google_url:'https://www.google.com/search?q='+encodeURIComponent(model)+'&hl=ja&gl=jp',kakaku_url:'https://kakaku.com/search_results/'+encodeURIComponent(model)+'/'}}];"
+      }
+    },
+    {
+      "id": "4",
+      "name": "Need Lookup?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.needs_lookup}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5",
+      "name": "Google Search HTML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        180
+      ],
+      "parameters": {
+        "url": "={{$json.google_url}}",
+        "responseFormat": "string"
+      }
+    },
+    {
+      "id": "6",
+      "name": "Parse Google Maker & Product",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const base=$items('Hard Rule Classify',0,0)[0].json;const src=($json.body??$json.data??$json.response??$json.html??'');const html=(typeof src==='string'?src:JSON.stringify(src));const text=html.replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&#39;/g,\"'\").replace(/\\s+/g,' ').trim();let maker=base.maker??null;if(!maker){const makers=[[/パナソニック|Panasonic/i,'Panasonic'],[/三菱電機|MITSUBISHI/i,'三菱電機'],[/日立|HITACHI/i,'日立'],[/東芝|TOSHIBA/i,'東芝'],[/オーデリック|ODELIC/i,'オーデリック'],[/コイズミ|KOIZUMI/i,'コイズミ'],[/アイリスオーヤマ|IRIS/i,'アイリスオーヤマ'],[/マキタ|makita/i,'マキタ'],[/HiKOKI|ハイコーキ/i,'HiKOKI']];for(const [re,name] of makers){if(re.test(text)){maker=name;break;}}}let product_name=null;const title=html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);if(title){product_name=title[1].replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').replace(/\\s*-\\s*Google\\s*検索.*$/i,'').trim()||null;}if(!product_name){const h3=html.match(/<h3[^>]*>([\\s\\S]*?)<\\/h3>/i);if(h3){product_name=h3[1].replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim()||null;}}let guessed_list=base.guessed_list??null;if(!guessed_list){if(/電線|ケーブル|VVF/i.test(text))guessed_list='電材';else if(/杉KD|SPF|2x\\d|木材|合板|ベニヤ/i.test(text))guessed_list='木材';else if(/感知器|火災|防災/i.test(text))guessed_list='防災器具';else if(/スイッチ|コンセント|照明|換気扇|電設|配線器具/i.test(text))guessed_list='電気器具';}let confidence=Number(base.confidence??0.25);if(!base.hard_rule_matched){if(maker||product_name||guessed_list)confidence=Math.max(confidence,0.55);if(maker&&product_name)confidence=Math.max(confidence,0.65);}return [{json:{...base,maker,product_name,guessed_list,confidence}}];"
+      }
+    },
+    {
+      "id": "7",
+      "name": "Kakaku Search HTML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 2,
+      "position": [
+        1660,
+        180
+      ],
+      "parameters": {
+        "url": "={{$json.kakaku_url}}",
+        "responseFormat": "string"
+      }
+    },
+    {
+      "id": "8",
+      "name": "Parse Kakaku Cheapest Price",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1900,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const base=$items('Parse Google Maker & Product',0,0)[0].json;const src=($json.body??$json.data??$json.response??$json.html??'');const html=(typeof src==='string'?src:JSON.stringify(src));const inStock=[];const all=[];const re=/(?:¥|￥)\\s*([0-9][0-9,]*)/g;let m;while((m=re.exec(html))!==null){const p=Number((m[1]||'').replace(/,/g,''));if(!Number.isFinite(p))continue;all.push(p);const s=Math.max(0,m.index-140);const e=Math.min(html.length,m.index+180);const around=html.slice(s,e);if(/在庫あり|在庫有り|即納|翌日出荷/i.test(around))inStock.push(p);}let cheapest_price=null;if(inStock.length)cheapest_price=Math.min(...inStock);else if(all.length)cheapest_price=Math.min(...all);let confidence=Number(base.confidence??0.25);if(cheapest_price!==null)confidence=Math.max(confidence,base.hard_rule_matched?0.95:0.75);return [{json:{...base,cheapest_price,confidence}}];"
+      }
+    },
+    {
+      "id": "9",
+      "name": "Finalize Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const c=Number($json.confidence);const confidence=Number.isFinite(c)?Math.round(Math.min(1,Math.max(0,c))*100)/100:0.2;return [{json:{model:$json.model??null,guessed_list:$json.guessed_list??null,maker:$json.maker??null,product_name:$json.product_name??null,cheapest_price:($json.cheapest_price??null),confidence,google_url:$json.google_url??null,kakaku_url:$json.kakaku_url??null}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Test Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Test Input": {
+      "main": [
+        [
+          {
+            "node": "Hard Rule Classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hard Rule Classify": {
+      "main": [
+        [
+          {
+            "node": "Need Lookup?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need Lookup?": {
+      "main": [
+        [
+          {
+            "node": "Google Search HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Search HTML": {
+      "main": [
+        [
+          {
+            "node": "Parse Google Maker & Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Google Maker & Product": {
+      "main": [
+        [
+          {
+            "node": "Kakaku Search HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kakaku Search HTML": {
+      "main": [
+        [
+          {
+            "node": "Parse Kakaku Cheapest Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Kakaku Cheapest Price": {
+      "main": [
+        [
+          {
+            "node": "Finalize Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
